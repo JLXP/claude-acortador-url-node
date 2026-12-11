@@ -11,7 +11,7 @@ if (config.databasePath !== ':memory:') {
 }
 
 const db = openDatabase(config.databasePath);
-const app = createApp({ db });
+const app = createApp({ db, nodeEnv: config.nodeEnv });
 
 const server = app.listen(config.port, () => {
   console.log(`Snap listening on http://localhost:${config.port}`);
