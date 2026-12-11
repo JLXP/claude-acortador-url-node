@@ -1,20 +1,18 @@
 import { mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { createApp } from './app.js';
-import { loadConfig } from './config/env.js';
+import { config } from './config.js';
 import { openDatabase } from './db/connection.js';
 
-const config = loadConfig();
-
-if (config.databasePath !== ':memory:') {
-  mkdirSync(dirname(config.databasePath), { recursive: true });
+if (config.database.path !== ':memory:') {
+  mkdirSync(dirname(config.database.path), { recursive: true });
 }
 
-const db = openDatabase(config.databasePath);
-const app = createApp({ db, nodeEnv: config.nodeEnv });
+const db = openDatabase(config.database.path);
+const app = createApp({ db, env: config.env });
 
 const server = app.listen(config.port, () => {
-  console.log(`Snap listening on http://localhost:${config.port}`);
+  console.log(`Snap listening on http://localhost:${config.port} (${config.env})`);
 });
 
 function shutdown(signal: string): void {

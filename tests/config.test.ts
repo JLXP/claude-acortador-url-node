@@ -1,0 +1,113 @@
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { ConfigError, loadConfig } from '../src/config.js';
+
+const PROD_OK = { NODE_ENV: 'production', PORT: '8080', DATABASE_NAME: 'prod.db' };
+
+describe('loadConfig', () => {
+  describe('defaults', () => {
+    it('uses development defaults when no variables are set', () => {
+      expect(loadConfig({})).toEqual({
+        env: 'development',
+        isProduction: false,
+        port: 3000,
+        database: { name: 'snap.db', path: 'data/snap.db' },
+      });
+    });
+
+    it('treats empty or blank variables as unset', () => {
+      const config = loadConfig({ NODE_ENV: '', PORT: '  ', DATABASE_NAME: '' });
+      expect(config.port).toBe(3000);
+      expect(config.env).toBe('development');
+      expect(config.database.name).toBe('snap.db');
+    });
+
+    it('returns a frozen object', () => {
+      const config = loadConfig({});
+      expect(Object.isFrozen(config)).toBe(true);
+      expect(Object.isFrozen(config.database)).toBe(true);
+    });
+  });
+
+  describe('overrides', () => {
+    it('reads values from the environment', () => {
+      expect(loadConfig(PROD_OK)).toEqual({
+        env: 'production',
+        isProduction: true,
+        port: 8080,
+        database: { name: 'prod.db', path: 'data/prod.db' },
+      });
+    });
+
+    it('supports an in-memory database', () => {
+      expect(loadConfig({ DATABASE_NAME: ':memory:' }).database.path).toBe(':memory:');
+    });
+  });
+
+  describe('production', () => {
+    it('throws when a required variable is missing', () => {
+      const { PORT: _omit, ...env } = PROD_OK;
+      expect(() => loadConfig(env)).toThrow(ConfigError);
+      expect(() => loadConfig(env)).toThrow('PORT is required in production');
+    });
+
+    it('reports every missing variable at once', () => {
+      try {
+        loadConfig({ NODE_ENV: 'production' });
+        expect.unreachable('loadConfig should have thrown');
+      } catch (err) {
+        expect(err).toBeInstanceOf(ConfigError);
+        expect((err as ConfigError).problems).toEqual([
+          'PORT is required in production',
+          'DATABASE_NAME is required in production',
+        ]);
+      }
+    });
+
+    it('does not require those variables outside production', () => {
+      expect(() => loadConfig({ NODE_ENV: 'development' })).not.toThrow();
+      expect(() => loadConfig({ NODE_ENV: 'test' })).not.toThrow();
+    });
+  });
+
+  describe('validation', () => {
+    it.each(['abc', '-1', '70000', '3000.5'])('rejects invalid PORT "%s"', (port) => {
+      expect(() => loadConfig({ PORT: port })).toThrow(/PORT must be an integer/);
+    });
+
+    it('rejects an unknown NODE_ENV', () => {
+      expect(() => loadConfig({ NODE_ENV: 'staging' })).toThrow(/NODE_ENV must be one of/);
+    });
+
+    it('rejects a DATABASE_NAME that is a path', () => {
+      expect(() => loadConfig({ DATABASE_NAME: '../etc/snap.db' })).toThrow(/must be a file name/);
+    });
+  });
+});
+
+describe('exported config (import time)', () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    vi.resetModules();
+  });
+
+  it('fails when the module is imported in production without required variables', async () => {
+    vi.stubEnv('NODE_ENV', 'production');
+    vi.stubEnv('PORT', undefined);
+    vi.stubEnv('DATABASE_NAME', undefined);
+    vi.resetModules();
+
+    await expect(import('../src/config.js')).rejects.toThrow(/PORT is required in production/);
+  });
+
+  it('exposes a typed config object built from process.env', async () => {
+    vi.stubEnv('NODE_ENV', 'production');
+    vi.stubEnv('PORT', '4000');
+    vi.stubEnv('DATABASE_NAME', 'snap-prod.db');
+    vi.resetModules();
+
+    const { config } = await import('../src/config.js');
+    expect(config.port).toBe(4000);
+    expect(config.isProduction).toBe(true);
+    expect(config.database.name).toBe('snap-prod.db');
+  });
+});

@@ -12,7 +12,7 @@ describe('404 handler (real app)', () => {
 
   beforeAll(async () => {
     db = openDatabase(':memory:');
-    srv = await startServer(createApp({ db, nodeEnv: 'test' }));
+    srv = await startServer(createApp({ db, env: 'test' }));
   });
 
   afterAll(async () => {
