@@ -4,16 +4,24 @@ import type { DB } from './db/connection.js';
 import { healthRouter } from './modules/health/health.routes.js';
 import { errorHandler } from './shared/middleware/error-handler.js';
 import { notFoundHandler } from './shared/middleware/not-found.js';
+import { requestLogger, type LogFn } from './shared/middleware/request-logger.js';
 
 export interface AppDeps {
   db: DB;
   env?: Environment;
+  /** Request log sink. Defaults to console.log, or no logging when env is "test". */
+  logRequest?: LogFn | false;
 }
 
-export function createApp({ db, env = config.env }: AppDeps): Express {
+export function createApp({ db, env = config.env, logRequest }: AppDeps): Express {
   const app = express();
 
   app.disable('x-powered-by');
+
+  // Must stay first so every request is logged, including 404s and errors.
+  const log = logRequest ?? (env === 'test' ? false : console.log);
+  if (log) app.use(requestLogger(log));
+
   app.use(express.json());
 
   app.use('/health', healthRouter(db));
