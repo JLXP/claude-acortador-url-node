@@ -13,6 +13,12 @@ export interface AppConfig {
     /** Resolved path passed to better-sqlite3. */
     readonly path: string;
   };
+  /**
+   * Public origin (and optional path prefix) used to build short links,
+   * e.g. "https://snap.link". No trailing slash. When undefined, links are
+   * built from the incoming request's protocol and Host header.
+   */
+  readonly baseUrl: string | undefined;
 }
 
 /** Variables that must be set explicitly when NODE_ENV=production. */
@@ -45,6 +51,21 @@ function read(env: Env, key: string): string | undefined {
 
 function isEnvironment(value: string): value is Environment {
   return (ENVIRONMENTS as readonly string[]).includes(value);
+}
+
+/** Normalises PUBLIC_BASE_URL (drops trailing slashes), or returns undefined if invalid. */
+function parseBaseUrl(value: string): string | undefined {
+  let url: URL;
+  try {
+    url = new URL(value);
+  } catch {
+    return undefined;
+  }
+  if (url.protocol !== 'http:' && url.protocol !== 'https:') return undefined;
+  if (url.search !== '' || url.hash !== '' || value.includes('?') || value.includes('#')) {
+    return undefined;
+  }
+  return `${url.origin}${url.pathname}`.replace(/\/+$/, '');
 }
 
 /**
@@ -84,6 +105,17 @@ export function loadConfig(env: Env = process.env): AppConfig {
     problems.push(`DATABASE_NAME must be a file name, not a path (got "${databaseName}")`);
   }
 
+  const rawBaseUrl = read(env, 'PUBLIC_BASE_URL');
+  let baseUrl: string | undefined;
+  if (rawBaseUrl !== undefined) {
+    baseUrl = parseBaseUrl(rawBaseUrl);
+    if (baseUrl === undefined) {
+      problems.push(
+        `PUBLIC_BASE_URL must be an absolute http(s) URL without query or fragment (got "${rawBaseUrl}")`,
+      );
+    }
+  }
+
   if (problems.length > 0) {
     throw new ConfigError(problems);
   }
@@ -96,6 +128,7 @@ export function loadConfig(env: Env = process.env): AppConfig {
       name: databaseName,
       path: databaseName === ':memory:' ? databaseName : join(DEFAULTS.dataDir, databaseName),
     }),
+    baseUrl,
   });
 }
 

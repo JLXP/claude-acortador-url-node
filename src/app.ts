@@ -2,6 +2,7 @@ import express, { type Express } from 'express';
 import { config, type Environment } from './config.js';
 import type { DB } from './db/connection.js';
 import { healthRouter } from './modules/health/health.routes.js';
+import { createUrlsModule } from './modules/urls/urls.routes.js';
 import { errorHandler } from './shared/middleware/error-handler.js';
 import { notFoundHandler } from './shared/middleware/not-found.js';
 import { requestLogger, type LogFn } from './shared/middleware/request-logger.js';
@@ -11,9 +12,16 @@ export interface AppDeps {
   env?: Environment;
   /** Request log sink. Defaults to console.log, or no logging when env is "test". */
   logRequest?: LogFn | false;
+  /** Public base for short links. Defaults to config.baseUrl (PUBLIC_BASE_URL). */
+  baseUrl?: string | undefined;
 }
 
-export function createApp({ db, env = config.env, logRequest }: AppDeps): Express {
+export function createApp({
+  db,
+  env = config.env,
+  logRequest,
+  baseUrl = config.baseUrl,
+}: AppDeps): Express {
   const app = express();
 
   app.disable('x-powered-by');
@@ -25,6 +33,11 @@ export function createApp({ db, env = config.env, logRequest }: AppDeps): Expres
   app.use(express.json());
 
   app.use('/health', healthRouter(db));
+
+  const urls = createUrlsModule(db, baseUrl);
+  app.use('/urls', urls.api);
+  // Catch-all GET /:code: must come after every other route.
+  app.use(urls.redirect);
 
   // Must stay last: unmatched routes, then errors.
   app.use(notFoundHandler);

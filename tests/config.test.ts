@@ -84,6 +84,33 @@ describe('loadConfig', () => {
   });
 });
 
+describe('PUBLIC_BASE_URL', () => {
+  it('is undefined when not set', () => {
+    expect(loadConfig({}).baseUrl).toBeUndefined();
+    expect(loadConfig({ PUBLIC_BASE_URL: '  ' }).baseUrl).toBeUndefined();
+  });
+
+  it.each([
+    ['https://snap.link', 'https://snap.link'],
+    ['https://snap.link/', 'https://snap.link'],
+    ['https://Snap.Link:8443/s//', 'https://snap.link:8443/s'],
+    ['http://localhost:3000', 'http://localhost:3000'],
+  ])('normalises "%s" to "%s"', (input, expected) => {
+    expect(loadConfig({ PUBLIC_BASE_URL: input }).baseUrl).toBe(expected);
+  });
+
+  it.each(['snap.link', '/relative', 'ftp://snap.link', 'https://snap.link/?x=1', 'https://snap.link/#a'])(
+    'rejects invalid PUBLIC_BASE_URL "%s"',
+    (value) => {
+      expect(() => loadConfig({ PUBLIC_BASE_URL: value })).toThrow(/PUBLIC_BASE_URL must be an absolute http\(s\) URL/);
+    },
+  );
+
+  it('is not required in production', () => {
+    expect(loadConfig(PROD_OK).baseUrl).toBeUndefined();
+  });
+});
+
 describe('exported config (import time)', () => {
   afterEach(() => {
     vi.unstubAllEnvs();
