@@ -1,3 +1,4 @@
+import { randomBytes } from 'node:crypto';
 import { join } from 'node:path';
 
 export const ENVIRONMENTS = ['development', 'production', 'test'] as const;
@@ -7,6 +8,7 @@ export interface AppConfig {
   readonly env: Environment;
   readonly isProduction: boolean;
   readonly port: number;
+  readonly jwtSecret: string;
   readonly database: {
     /** File name inside the data directory, or ":memory:". */
     readonly name: string;
@@ -22,7 +24,7 @@ export interface AppConfig {
 }
 
 /** Variables that must be set explicitly when NODE_ENV=production. */
-export const REQUIRED_IN_PRODUCTION = ['PORT', 'DATABASE_NAME'] as const;
+export const REQUIRED_IN_PRODUCTION = ['PORT', 'DATABASE_NAME', 'JWT_SECRET'] as const;
 
 const DEFAULTS = {
   env: 'development',
@@ -100,6 +102,9 @@ export function loadConfig(env: Env = process.env): AppConfig {
     }
   }
 
+  const configuredJwtSecret = read(env, 'JWT_SECRET');
+  const jwtSecret = configuredJwtSecret ?? randomBytes(32).toString('base64url');
+
   const databaseName = read(env, 'DATABASE_NAME') ?? DEFAULTS.databaseName;
   if (databaseName !== ':memory:' && /[\\/]/.test(databaseName)) {
     problems.push(`DATABASE_NAME must be a file name, not a path (got "${databaseName}")`);
@@ -124,6 +129,7 @@ export function loadConfig(env: Env = process.env): AppConfig {
     env: appEnv,
     isProduction: appEnv === 'production',
     port,
+    jwtSecret,
     database: Object.freeze({
       name: databaseName,
       path: databaseName === ':memory:' ? databaseName : join(DEFAULTS.dataDir, databaseName),

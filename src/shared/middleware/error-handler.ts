@@ -43,7 +43,12 @@ export function errorHandler({
     if (clientStatus !== undefined) {
       const message = (err as HttpLikeError).message;
       res.status(clientStatus).json({
-        error: 'Bad Request',
+        error:
+          clientStatus === 401
+            ? 'Unauthorized'
+            : clientStatus === 409
+              ? 'Conflict'
+              : 'Bad Request',
         message: typeof message === 'string' ? message : 'Invalid request',
       });
       return;

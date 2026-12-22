@@ -1,19 +1,10 @@
 import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
-import { BadRequestError } from '../../shared/errors/bad-request.js';
-import type { AuthRepository } from './auth.repository.js';
+import { ConflictError } from '../../shared/errors/conflict.js';
+import { UnauthorizedError } from '../../shared/errors/unauthorized.js';
+import type { AuthRepository, User } from './auth.repository.js';
 
 const PASSWORD_HASH_ROUNDS = 10;
-
-class InvalidCredentialsError extends Error {
-  readonly status = 401;
-  readonly expose = true;
-
-  constructor() {
-    super('Invalid email or password');
-    this.name = 'InvalidCredentialsError';
-  }
-}
 
 function isUniqueViolation(err: unknown): boolean {
   return (
@@ -24,8 +15,13 @@ function isUniqueViolation(err: unknown): boolean {
 }
 
 export interface AuthService {
-  register(email: string, password: string, name: string): Promise<string>;
-  login(email: string, password: string): Promise<string>;
+  register(email: string, password: string, name: string): Promise<AuthResult>;
+  login(email: string, password: string): Promise<AuthResult>;
+}
+
+export interface AuthResult {
+  user: User;
+  token: string;
 }
 
 export function authService(repo: AuthRepository, jwtSecret: string): AuthService {
@@ -39,21 +35,24 @@ export function authService(repo: AuthRepository, jwtSecret: string): AuthServic
         user = repo.insert(normalizedEmail, passwordHash, name);
       } catch (err) {
         if (isUniqueViolation(err)) {
-          throw new BadRequestError('Email is already registered');
+          throw new ConflictError('Email is already registered');
         }
         throw err;
       }
 
-      return jwt.sign({ sub: user.id, email: user.email }, jwtSecret, { expiresIn: '24h' });
+      const token = jwt.sign({ sub: user.id, email: user.email }, jwtSecret, { expiresIn: '24h' });
+      return { user, token };
     },
     async login(email, password) {
       const normalizedEmail = email.trim().toLowerCase();
       const user = repo.findByEmail(normalizedEmail);
       if (!user || !(await bcrypt.compare(password, user.passwordHash))) {
-        throw new InvalidCredentialsError();
+        throw new UnauthorizedError('Invalid email or password');
       }
 
-      return jwt.sign({ sub: user.id, email: user.email }, jwtSecret, { expiresIn: '24h' });
+      const { passwordHash: _passwordHash, ...publicUser } = user;
+      const token = jwt.sign({ sub: user.id, email: user.email }, jwtSecret, { expiresIn: '24h' });
+      return { user: publicUser, token };
     },
   };
 }

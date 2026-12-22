@@ -1,6 +1,9 @@
 import express, { type Express } from 'express';
 import { config, type Environment } from './config.js';
 import type { DB } from './db/connection.js';
+import { authRepository } from './modules/auth/auth.repository.js';
+import { authRouter } from './modules/auth/auth.routes.js';
+import { authService } from './modules/auth/auth.service.js';
 import { healthRouter } from './modules/health/health.routes.js';
 import { createUrlsModule } from './modules/urls/urls.routes.js';
 import { errorHandler } from './shared/middleware/error-handler.js';
@@ -10,6 +13,7 @@ import { requestLogger, type LogFn } from './shared/middleware/request-logger.js
 export interface AppDeps {
   db: DB;
   env?: Environment;
+  jwtSecret?: string;
   /** Request log sink. Defaults to console.log, or no logging when env is "test". */
   logRequest?: LogFn | false;
   /** Public base for short links. Defaults to config.baseUrl (PUBLIC_BASE_URL). */
@@ -19,6 +23,7 @@ export interface AppDeps {
 export function createApp({
   db,
   env = config.env,
+  jwtSecret = config.jwtSecret,
   logRequest,
   baseUrl = config.baseUrl,
 }: AppDeps): Express {
@@ -33,6 +38,9 @@ export function createApp({
   app.use(express.json());
 
   app.use('/health', healthRouter(db));
+
+  const auth = authService(authRepository(db), jwtSecret);
+  app.use('/auth', authRouter(auth));
 
   const urls = createUrlsModule(db, baseUrl);
   app.use('/urls', urls.api);

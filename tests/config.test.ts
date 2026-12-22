@@ -1,17 +1,24 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ConfigError, loadConfig } from '../src/config.js';
 
-const PROD_OK = { NODE_ENV: 'production', PORT: '8080', DATABASE_NAME: 'prod.db' };
+const PROD_OK = {
+  NODE_ENV: 'production',
+  PORT: '8080',
+  DATABASE_NAME: 'prod.db',
+  JWT_SECRET: 'production-secret-for-tests',
+};
 
 describe('loadConfig', () => {
   describe('defaults', () => {
     it('uses development defaults when no variables are set', () => {
-      expect(loadConfig({})).toEqual({
+      const config = loadConfig({});
+      expect(config).toMatchObject({
         env: 'development',
         isProduction: false,
         port: 3000,
         database: { name: 'snap.db', path: 'data/snap.db' },
       });
+      expect(config.jwtSecret).toHaveLength(43);
     });
 
     it('treats empty or blank variables as unset', () => {
@@ -34,6 +41,7 @@ describe('loadConfig', () => {
         env: 'production',
         isProduction: true,
         port: 8080,
+        jwtSecret: 'production-secret-for-tests',
         database: { name: 'prod.db', path: 'data/prod.db' },
       });
     });
@@ -59,6 +67,7 @@ describe('loadConfig', () => {
         expect((err as ConfigError).problems).toEqual([
           'PORT is required in production',
           'DATABASE_NAME is required in production',
+          'JWT_SECRET is required in production',
         ]);
       }
     });
@@ -121,6 +130,7 @@ describe('exported config (import time)', () => {
     vi.stubEnv('NODE_ENV', 'production');
     vi.stubEnv('PORT', undefined);
     vi.stubEnv('DATABASE_NAME', undefined);
+    vi.stubEnv('JWT_SECRET', undefined);
     vi.resetModules();
 
     await expect(import('../src/config.js')).rejects.toThrow(/PORT is required in production/);
@@ -130,6 +140,7 @@ describe('exported config (import time)', () => {
     vi.stubEnv('NODE_ENV', 'production');
     vi.stubEnv('PORT', '4000');
     vi.stubEnv('DATABASE_NAME', 'snap-prod.db');
+    vi.stubEnv('JWT_SECRET', 'production-secret-for-tests');
     vi.resetModules();
 
     const { config } = await import('../src/config.js');

@@ -21,11 +21,16 @@ describe('authService', () => {
   });
 
   it('registers a user with a normalized email and returns a JWT valid for 24 hours', async () => {
-    const token = await service.register('  Alice@Example.com ', 'secure-password', 'Alice');
+    const { user: registeredUser, token } = await service.register(
+      '  Alice@Example.com ',
+      'secure-password',
+      'Alice',
+    );
     const user = db
       .prepare('SELECT email, password_hash FROM users WHERE email = ?')
       .get('alice@example.com') as { email: string; password_hash: string } | undefined;
 
+    expect(registeredUser.email).toBe('alice@example.com');
     expect(user?.email).toBe('alice@example.com');
     expect(user?.password_hash).not.toBe('secure-password');
     await expect(bcrypt.compare('secure-password', user?.password_hash ?? '')).resolves.toBe(true);
@@ -45,7 +50,7 @@ describe('authService', () => {
   it('logs in with valid credentials and returns a JWT', async () => {
     await service.register('alice@example.com', 'secure-password', 'Alice');
 
-    const token = await service.login('alice@example.com', 'secure-password');
+    const { token } = await service.login('alice@example.com', 'secure-password');
 
     expect(jwt.verify(token, JWT_SECRET)).toMatchObject({ email: 'alice@example.com' });
   });
@@ -67,7 +72,7 @@ describe('authService', () => {
   it('logs in when the email is uppercase', async () => {
     await service.register('alice@example.com', 'secure-password', 'Alice');
 
-    const token = await service.login('ALICE@EXAMPLE.COM', 'secure-password');
+    const { token } = await service.login('ALICE@EXAMPLE.COM', 'secure-password');
 
     expect(jwt.verify(token, JWT_SECRET)).toMatchObject({ email: 'alice@example.com' });
   });
