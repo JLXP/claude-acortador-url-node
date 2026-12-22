@@ -1,3 +1,4 @@
+import Database from 'better-sqlite3';
 import { describe, expect, it, vi } from 'vitest';
 import { openDatabase } from '../src/db/connection.js';
 import { applySchema } from '../src/db/schema.js';
@@ -44,6 +45,13 @@ describe('validateUrl', () => {
 });
 
 describe('urlsService.shorten', () => {
+  function createUser(db: ReturnType<typeof openDatabase>): number {
+    const result = db
+      .prepare('INSERT INTO users (email, password_hash, name) VALUES (?, ?, ?)')
+      .run('owner@example.com', 'hash', 'Owner');
+    return Number(result.lastInsertRowid);
+  }
+
   function sqliteUniqueError(): Error {
     return Object.assign(new Error('UNIQUE constraint failed: urls.code'), {
       code: 'SQLITE_CONSTRAINT_UNIQUE',
@@ -51,15 +59,18 @@ describe('urlsService.shorten', () => {
   }
 
   it('retries with a new code when the generated one is taken', () => {
-    const repo = urlsRepository(openDatabase(':memory:'));
-    repo.insert('TAKEN00', 'https://example.com/first');
+    const db = openDatabase(':memory:');
+    const userId = createUser(db);
+    const repo = urlsRepository(db);
+    repo.insert('TAKEN00', 'https://example.com/first', userId);
     const codes = ['TAKEN00', 'TAKEN00', 'FREE000'];
     const service = urlsService(repo, () => codes.shift() ?? 'unused');
 
-    const created = service.shorten('https://example.com/second');
+    const created = service.shorten('https://example.com/second', userId);
 
     expect(created.code).toBe('FREE000');
     expect(repo.findByCode('TAKEN00')?.originalUrl).toBe('https://example.com/first');
+    db.close();
   });
 
   it('gives up after repeated collisions', () => {
@@ -68,11 +79,15 @@ describe('urlsService.shorten', () => {
         throw sqliteUniqueError();
       }),
       findByCode: vi.fn(),
+      findOwnerIdByCode: vi.fn(),
+      deleteByCodeAndOwner: vi.fn(),
       listAll: vi.fn(() => []),
     };
     const service = urlsService(repo, () => 'SAME000');
 
-    expect(() => service.shorten('https://example.com/')).toThrow(/unique code after 5 attempts/);
+    expect(() => service.shorten('https://example.com/', 1)).toThrow(
+      /unique code after 5 attempts/,
+    );
     expect(repo.insert).toHaveBeenCalledTimes(5);
   });
 
@@ -82,14 +97,22 @@ describe('urlsService.shorten', () => {
         throw new Error('disk I/O error');
       }),
       findByCode: vi.fn(),
+      findOwnerIdByCode: vi.fn(),
+      deleteByCodeAndOwner: vi.fn(),
       listAll: vi.fn(() => []),
     };
-    expect(() => urlsService(repo).shorten('https://example.com/')).toThrow('disk I/O error');
+    expect(() => urlsService(repo).shorten('https://example.com/', 1)).toThrow('disk I/O error');
     expect(repo.insert).toHaveBeenCalledOnce();
   });
 
   it('does not query the database for malformed codes', () => {
-    const repo: UrlsRepository = { insert: vi.fn(), findByCode: vi.fn(), listAll: vi.fn(() => []) };
+    const repo: UrlsRepository = {
+      insert: vi.fn(),
+      findByCode: vi.fn(),
+      findOwnerIdByCode: vi.fn(),
+      deleteByCodeAndOwner: vi.fn(),
+      listAll: vi.fn(() => []),
+    };
     expect(urlsService(repo).resolve('../etc')).toBeUndefined();
     expect(repo.findByCode).not.toHaveBeenCalled();
   });
@@ -101,7 +124,13 @@ describe('schema', () => {
     expect(() => applySchema(db)).not.toThrow();
 
     const columns = db.prepare('PRAGMA table_info(urls)').all() as { name: string }[];
-    expect(columns.map((c) => c.name)).toEqual(['id', 'code', 'original_url', 'created_at']);
+    expect(columns.map((c) => c.name)).toEqual([
+      'id',
+      'code',
+      'original_url',
+      'created_at',
+      'user_id',
+    ]);
 
     const userColumns = db.prepare('PRAGMA table_info(users)').all() as { name: string }[];
     expect(userColumns.map((c) => c.name)).toEqual([
@@ -111,6 +140,30 @@ describe('schema', () => {
       'name',
       'created_at',
     ]);
+    db.close();
+  });
+
+  it('adds URL ownership to an existing database without losing URLs', () => {
+    const db = new Database(':memory:');
+    db.pragma('foreign_keys = ON');
+    db.exec(`
+      CREATE TABLE urls (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        code TEXT NOT NULL UNIQUE,
+        original_url TEXT NOT NULL,
+        created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
+      );
+      INSERT INTO urls (code, original_url) VALUES ('LEGACY1', 'https://legacy.example/');
+    `);
+
+    expect(() => applySchema(db)).not.toThrow();
+    expect(() => applySchema(db)).not.toThrow();
+    expect(
+      db.prepare('SELECT code, user_id FROM urls WHERE code = ?').get('LEGACY1'),
+    ).toEqual({ code: 'LEGACY1', user_id: null });
+    expect(
+      (db.pragma('table_info(urls)') as { name: string }[]).map((column) => column.name),
+    ).toContain('user_id');
     db.close();
   });
 

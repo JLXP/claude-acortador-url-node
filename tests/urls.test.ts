@@ -11,13 +11,23 @@ interface ShortUrlBody {
   createdAt: string;
 }
 
+const JWT_SECRET = 'urls-integration-test-secret';
+
 describe('URLs module', () => {
   let db: DB;
   let srv: RunningServer;
+  let ownerToken: string;
+  let otherToken: string;
+  let ownerId: number;
 
   beforeAll(async () => {
     db = openDatabase(':memory:');
-    srv = await startServer(createApp({ db, env: 'test' }));
+    srv = await startServer(createApp({ db, env: 'test', jwtSecret: JWT_SECRET }));
+    const owner = await registerAccount('owner@example.com');
+    const other = await registerAccount('other@example.com');
+    ownerToken = owner.token;
+    ownerId = owner.user.id;
+    otherToken = other.token;
   });
 
   afterAll(async () => {
@@ -29,11 +39,31 @@ describe('URLs module', () => {
     db.exec('DELETE FROM urls');
   });
 
-  function shorten(body: unknown): Promise<Response> {
-    return fetch(`${srv.baseUrl}/urls`, {
+  async function registerAccount(email: string): Promise<{ token: string; user: { id: number } }> {
+    const response = await fetch(`${srv.baseUrl}/auth/register`, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ email, password: 'secure-password', name: 'URL test user' }),
+    });
+    expect(response.status).toBe(201);
+    return (await response.json()) as { token: string; user: { id: number } };
+  }
+
+  function shorten(body: unknown, token = ownerToken): Promise<Response> {
+    return fetch(`${srv.baseUrl}/urls`, {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        authorization: `Bearer ${token}`,
+      },
       body: JSON.stringify(body),
+    });
+  }
+
+  function remove(code: string, token = ownerToken): Promise<Response> {
+    return fetch(`${srv.baseUrl}/urls/${code}`, {
+      method: 'DELETE',
+      headers: { authorization: `Bearer ${token}` },
     });
   }
 
@@ -55,8 +85,12 @@ describe('URLs module', () => {
       const res = await shorten({ url: 'https://example.com/stored' });
       const { code } = (await res.json()) as ShortUrlBody;
 
-      const row = db.prepare('SELECT code, original_url FROM urls WHERE code = ?').get(code);
-      expect(row).toEqual({ code, original_url: 'https://example.com/stored' });
+      const row = db.prepare('SELECT code, original_url, user_id FROM urls WHERE code = ?').get(code);
+      expect(row).toEqual({
+        code,
+        original_url: 'https://example.com/stored',
+        user_id: ownerId,
+      });
     });
 
     it('generates a different code each time, even for the same URL', async () => {
@@ -92,8 +126,55 @@ describe('URLs module', () => {
     });
 
     it('rejects a request without a JSON body with 400', async () => {
-      const res = await fetch(`${srv.baseUrl}/urls`, { method: 'POST' });
+      const res = await fetch(`${srv.baseUrl}/urls`, {
+        method: 'POST',
+        headers: { authorization: `Bearer ${ownerToken}` },
+      });
       expect(res.status).toBe(400);
+    });
+
+    it('rejects an unauthenticated request with 401', async () => {
+      const res = await fetch(`${srv.baseUrl}/urls`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ url: 'https://example.com/' }),
+      });
+      expect(res.status).toBe(401);
+    });
+  });
+
+  describe('DELETE /urls/:code', () => {
+    it('allows the owner to delete their URL', async () => {
+      const created = await shorten({ url: 'https://example.com/delete-me' });
+      const { code } = (await created.json()) as ShortUrlBody;
+
+      const response = await remove(code);
+
+      expect(response.status).toBe(204);
+      expect(db.prepare('SELECT code FROM urls WHERE code = ?').get(code)).toBeUndefined();
+    });
+
+    it('returns 403 when a different user tries to delete the URL', async () => {
+      const created = await shorten({ url: 'https://example.com/not-yours' }, otherToken);
+      const { code } = (await created.json()) as ShortUrlBody;
+
+      const response = await remove(code);
+
+      expect(response.status).toBe(403);
+      expect(await response.json()).toMatchObject({ error: 'Forbidden' });
+      expect(db.prepare('SELECT code FROM urls WHERE code = ?').get(code)).toEqual({ code });
+    });
+
+    it('returns 401 when deletion is unauthenticated', async () => {
+      const created = await shorten({ url: 'https://example.com/auth-required' });
+      const { code } = (await created.json()) as ShortUrlBody;
+      const response = await fetch(`${srv.baseUrl}/urls/${code}`, { method: 'DELETE' });
+
+      expect(response.status).toBe(401);
+    });
+
+    it('returns 404 when the URL does not exist', async () => {
+      expect((await remove('zzzzzzz')).status).toBe(404);
     });
   });
 
@@ -158,7 +239,26 @@ describe('URLs module with PUBLIC_BASE_URL configured', () => {
 
   beforeAll(async () => {
     db = openDatabase(':memory:');
-    srv = await startServer(createApp({ db, env: 'test', baseUrl: 'https://snap.link' }));
+    srv = await startServer(
+      createApp({
+        db,
+        env: 'test',
+        jwtSecret: JWT_SECRET,
+        baseUrl: 'https://snap.link',
+      }),
+    );
+    const response = await fetch(`${srv.baseUrl}/auth/register`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        email: 'public-base@example.com',
+        password: 'secure-password',
+        name: 'Public Base User',
+      }),
+    });
+    expect(response.status).toBe(201);
+    const body = (await response.json()) as { token: string };
+    token = body.token;
   });
 
   afterAll(async () => {
@@ -166,10 +266,16 @@ describe('URLs module with PUBLIC_BASE_URL configured', () => {
     db.close();
   });
 
+  let token: string;
+
   it('builds shortUrl from PUBLIC_BASE_URL, ignoring the Host header', async () => {
     const res = await fetch(`${srv.baseUrl}/urls`, {
       method: 'POST',
-      headers: { 'content-type': 'application/json', host: 'evil.example' },
+      headers: {
+        'content-type': 'application/json',
+        host: 'evil.example',
+        authorization: `Bearer ${token}`,
+      },
       body: JSON.stringify({ url: 'https://example.com/' }),
     });
     const body = (await res.json()) as ShortUrlBody;

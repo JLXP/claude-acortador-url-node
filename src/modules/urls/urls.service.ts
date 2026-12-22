@@ -1,5 +1,7 @@
 import { randomInt } from 'node:crypto';
 import { BadRequestError } from '../../shared/errors/bad-request.js';
+import { ForbiddenError } from '../../shared/errors/forbidden.js';
+import { NotFoundError } from '../../shared/errors/not-found.js';
 import type { ShortUrl, UrlsRepository } from './urls.repository.js';
 
 export const CODE_ALPHABET = '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz';
@@ -50,9 +52,10 @@ function isUniqueViolation(err: unknown): boolean {
 }
 
 export interface UrlsService {
-  shorten(url: unknown): ShortUrl;
+  shorten(url: unknown, userId: number): ShortUrl;
   resolve(code: string): ShortUrl | undefined;
   list(): ShortUrl[];
+  delete(code: string, userId: number): void;
 }
 
 export function urlsService(
@@ -60,12 +63,12 @@ export function urlsService(
   newCode: () => string = generateCode,
 ): UrlsService {
   return {
-    shorten(url) {
+    shorten(url, userId) {
       const originalUrl = validateUrl(url);
       // Collisions are rare (62^7 ≈ 3.5e12 codes); retry a few times on a clash.
       for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
         try {
-          return repo.insert(newCode(), originalUrl);
+          return repo.insert(newCode(), originalUrl, userId);
         } catch (err) {
           if (!isUniqueViolation(err)) throw err;
         }
@@ -77,6 +80,13 @@ export function urlsService(
     },
     list() {
       return repo.listAll();
+    },
+    delete(code, userId) {
+      if (!CODE_PATTERN.test(code)) throw new NotFoundError('URL not found');
+      const ownerId = repo.findOwnerIdByCode(code);
+      if (ownerId === undefined) throw new NotFoundError('URL not found');
+      if (ownerId !== userId) throw new ForbiddenError('You do not own this URL');
+      if (!repo.deleteByCodeAndOwner(code, userId)) throw new NotFoundError('URL not found');
     },
   };
 }

@@ -1,5 +1,6 @@
 import { Router, type Request } from 'express';
 import type { DB } from '../../db/connection.js';
+import { requireAuth } from '../auth/auth.middleware.js';
 import type { ShortUrl } from './urls.repository.js';
 import { urlsRepository } from './urls.repository.js';
 import { urlsService, type UrlsService } from './urls.service.js';
@@ -11,18 +12,37 @@ function present(req: Request, url: ShortUrl, baseUrl: string | undefined) {
 }
 
 /** API: POST /urls (create) and GET /urls (list). */
-export function urlsRouter(service: UrlsService, baseUrl?: string): Router {
+export function urlsRouter(
+  service: UrlsService,
+  jwtSecret: string,
+  baseUrl?: string,
+): Router {
   const router = Router();
 
-  router.post('/', (req, res) => {
+  router.post('/', requireAuth(jwtSecret), (req, res, next) => {
+    const userId = req.user?.id;
+    if (userId === undefined) {
+      next(new Error('Authentication middleware did not attach a user'));
+      return;
+    }
     const body: unknown = req.body;
     const url = typeof body === 'object' && body !== null ? (body as { url?: unknown }).url : undefined;
-    const created = service.shorten(url);
+    const created = service.shorten(url, userId);
     res.status(201).location(`/${created.code}`).json(present(req, created, baseUrl));
   });
 
   router.get('/', (req, res) => {
     res.json({ urls: service.list().map((u) => present(req, u, baseUrl)) });
+  });
+
+  router.delete('/:code', requireAuth(jwtSecret), (req, res, next) => {
+    const userId = req.user?.id;
+    if (userId === undefined) {
+      next(new Error('Authentication middleware did not attach a user'));
+      return;
+    }
+    service.delete(req.params.code, userId);
+    res.status(204).end();
   });
 
   return router;
@@ -52,8 +72,9 @@ export function redirectRouter(service: UrlsService): Router {
 /** Wires repository → service for both routers. */
 export function createUrlsModule(
   db: DB,
+  jwtSecret: string,
   baseUrl?: string,
 ): { api: Router; redirect: Router } {
   const service = urlsService(urlsRepository(db));
-  return { api: urlsRouter(service, baseUrl), redirect: redirectRouter(service) };
+  return { api: urlsRouter(service, jwtSecret, baseUrl), redirect: redirectRouter(service) };
 }

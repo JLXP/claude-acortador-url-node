@@ -42,7 +42,7 @@ export function createApp({
   const auth = authService(authRepository(db), jwtSecret);
   app.use('/auth', authRouter(auth));
 
-  const urls = createUrlsModule(db, baseUrl);
+  const urls = createUrlsModule(db, jwtSecret, baseUrl);
   app.use('/urls', urls.api);
   // Catch-all GET /:code: must come after every other route.
   app.use(urls.redirect);
