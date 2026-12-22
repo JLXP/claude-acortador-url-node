@@ -102,6 +102,25 @@ describe('schema', () => {
 
     const columns = db.prepare('PRAGMA table_info(urls)').all() as { name: string }[];
     expect(columns.map((c) => c.name)).toEqual(['id', 'code', 'original_url', 'created_at']);
+
+    const userColumns = db.prepare('PRAGMA table_info(users)').all() as { name: string }[];
+    expect(userColumns.map((c) => c.name)).toEqual([
+      'id',
+      'email',
+      'password_hash',
+      'name',
+      'created_at',
+    ]);
+    db.close();
+  });
+
+  it('enforces unique user emails', () => {
+    const db = openDatabase(':memory:');
+    const insert = db.prepare(
+      'INSERT INTO users (email, password_hash, name) VALUES (?, ?, ?)',
+    );
+    insert.run('user@example.com', 'hash-1', 'User One');
+    expect(() => insert.run('user@example.com', 'hash-2', 'User Two')).toThrow(/UNIQUE/);
     db.close();
   });
 
