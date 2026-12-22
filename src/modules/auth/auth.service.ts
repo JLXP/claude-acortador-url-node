@@ -40,7 +40,9 @@ export function authService(repo: AuthRepository, jwtSecret: string): AuthServic
         throw err;
       }
 
-      const token = jwt.sign({ sub: user.id, email: user.email }, jwtSecret, { expiresIn: '24h' });
+      const token = jwt.sign({ sub: String(user.id), email: user.email }, jwtSecret, {
+        expiresIn: '24h',
+      });
       return { user, token };
     },
     async login(email, password) {
@@ -51,7 +53,9 @@ export function authService(repo: AuthRepository, jwtSecret: string): AuthServic
       }
 
       const { passwordHash: _passwordHash, ...publicUser } = user;
-      const token = jwt.sign({ sub: user.id, email: user.email }, jwtSecret, { expiresIn: '24h' });
+      const token = jwt.sign({ sub: String(user.id), email: user.email }, jwtSecret, {
+        expiresIn: '24h',
+      });
       return { user: publicUser, token };
     },
   };
