@@ -46,6 +46,12 @@ describe('loadConfig', () => {
       });
     });
 
+    it('reads CLICK_HASH_SECRET, leaving it undefined when unset', () => {
+      expect(loadConfig({ CLICK_HASH_SECRET: 'click-secret' }).clickHashSecret).toBe('click-secret');
+      expect(loadConfig({}).clickHashSecret).toBeUndefined();
+      expect(loadConfig({ CLICK_HASH_SECRET: '  ' }).clickHashSecret).toBeUndefined();
+    });
+
     it('supports an in-memory database', () => {
       expect(loadConfig({ DATABASE_NAME: ':memory:' }).database.path).toBe(':memory:');
     });

@@ -2,7 +2,8 @@ import type { DB } from './connection.js';
 
 /**
  * Idempotent schema: safe to run on every startup.
- * created_at is stored as an ISO-8601 UTC string with milliseconds.
+ * Timestamps are stored as ISO-8601 UTC strings with milliseconds
+ * (same format as Date#toISOString), so they compare correctly as text.
  */
 const SCHEMA = `
   CREATE TABLE IF NOT EXISTS users (
@@ -20,6 +21,21 @@ const SCHEMA = `
     created_at   TEXT    NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
     user_id      INTEGER REFERENCES users(id)
   );
+
+  -- One row per redirect. referrer holds only the hostname, ip_hash an
+  -- HMAC of the visitor IP (never the IP itself).
+  CREATE TABLE IF NOT EXISTS clicks (
+    id         INTEGER PRIMARY KEY AUTOINCREMENT,
+    url_id     INTEGER NOT NULL REFERENCES urls(id) ON DELETE CASCADE,
+    clicked_at TEXT    NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+    referrer   TEXT,
+    user_agent TEXT,
+    ip_hash    TEXT
+  );
+
+  -- Serves every dashboard query: seek by URL, then range-scan by time.
+  -- COUNT/SUM/MAX over clicked_at are answered from the index alone.
+  CREATE INDEX IF NOT EXISTS idx_clicks_url_time ON clicks(url_id, clicked_at);
 `;
 
 export function applySchema(db: DB): void {
@@ -28,4 +44,6 @@ export function applySchema(db: DB): void {
   if (!columns.some((column) => column.name === 'user_id')) {
     db.exec('ALTER TABLE urls ADD COLUMN user_id INTEGER REFERENCES users(id)');
   }
+  // After the migration above: older databases only get user_id there.
+  db.exec('CREATE INDEX IF NOT EXISTS idx_urls_user_id ON urls(user_id)');
 }

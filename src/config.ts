@@ -21,6 +21,11 @@ export interface AppConfig {
    * built from the incoming request's protocol and Host header.
    */
   readonly baseUrl: string | undefined;
+  /**
+   * Secret for hashing visitor IPs in click analytics (CLICK_HASH_SECRET).
+   * When undefined, the app derives one from jwtSecret.
+   */
+  readonly clickHashSecret: string | undefined;
 }
 
 /** Variables that must be set explicitly when NODE_ENV=production. */
@@ -135,6 +140,7 @@ export function loadConfig(env: Env = process.env): AppConfig {
       path: databaseName === ':memory:' ? databaseName : join(DEFAULTS.dataDir, databaseName),
     }),
     baseUrl,
+    clickHashSecret: read(env, 'CLICK_HASH_SECRET'),
   });
 }
 

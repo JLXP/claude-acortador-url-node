@@ -1,14 +1,14 @@
 import { Router, type Request } from 'express';
 import type { DB } from '../../db/connection.js';
+import type { ClicksService } from '../analytics/clicks.service.js';
 import { requireAuth } from '../auth/auth.middleware.js';
+import { buildShortUrl } from './short-url.js';
 import type { ShortUrl } from './urls.repository.js';
 import { urlsRepository } from './urls.repository.js';
 import { urlsService, type UrlsService } from './urls.service.js';
 
-/** baseUrl comes from config (PUBLIC_BASE_URL); without it, fall back to the request's origin. */
 function present(req: Request, url: ShortUrl, baseUrl: string | undefined) {
-  const origin = baseUrl ?? `${req.protocol}://${req.get('host')}`;
-  return { ...url, shortUrl: `${origin}/${url.code}` };
+  return { ...url, shortUrl: buildShortUrl(req, url.code, baseUrl) };
 }
 
 /** API: POST /urls (create) and GET /urls (list). */
@@ -51,10 +51,14 @@ export function urlsRouter(
 /**
  * GET /:code → 302 to the original URL.
  * 302 rather than 301 so browsers don't cache it and every visit reaches
- * the server (needed for the analytics module later). Paths that aren't a
- * valid code, or unknown codes, fall through to the 404 handler.
+ * the server, where it is recorded as a click. Paths that aren't a valid
+ * code, or unknown codes, fall through to the 404 handler.
  */
-export function redirectRouter(service: UrlsService): Router {
+export function redirectRouter(
+  service: UrlsService,
+  clicks?: ClicksService,
+  logError: (err: unknown) => void = (err) => console.error(err),
+): Router {
   const router = Router();
 
   router.get('/:code', (req, res, next) => {
@@ -62,6 +66,19 @@ export function redirectRouter(service: UrlsService): Router {
     if (!found) {
       next();
       return;
+    }
+    // Express also routes HEAD here; only real GET visits count as clicks.
+    if (clicks && req.method === 'GET') {
+      try {
+        clicks.record(found.code, {
+          ip: req.ip,
+          referer: req.get('referer'),
+          userAgent: req.get('user-agent'),
+        });
+      } catch (err) {
+        // Analytics must never break the redirect itself.
+        logError(err);
+      }
     }
     res.redirect(302, found.originalUrl);
   });
@@ -74,7 +91,8 @@ export function createUrlsModule(
   db: DB,
   jwtSecret: string,
   baseUrl?: string,
+  clicks?: ClicksService,
 ): { api: Router; redirect: Router } {
   const service = urlsService(urlsRepository(db));
-  return { api: urlsRouter(service, jwtSecret, baseUrl), redirect: redirectRouter(service) };
+  return { api: urlsRouter(service, jwtSecret, baseUrl), redirect: redirectRouter(service, clicks) };
 }
