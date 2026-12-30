@@ -37,6 +37,7 @@ export interface DashboardUrlRow {
   code: string;
   originalUrl: string;
   createdAt: string;
+  expiresAt: string | null;
   totalClicks: number;
   rangeClicks: number;
   lastClickAt: string | null;
@@ -70,6 +71,7 @@ interface UrlRow {
   code: string;
   original_url: string;
   created_at: string;
+  expires_at: string | null;
   total_clicks: number;
   range_clicks: number;
   last_click_at: string | null;
@@ -117,6 +119,7 @@ export function dashboardRepository(db: DB): DashboardRepository {
       r.code,
       r.original_url,
       r.created_at,
+      r.expires_at,
       COUNT(c.id)                                                     AS total_clicks,
       COALESCE(SUM(c.clicked_at >= @start AND c.clicked_at < @end), 0) AS range_clicks,
       MAX(c.clicked_at)                                               AS last_click_at
@@ -150,6 +153,7 @@ export function dashboardRepository(db: DB): DashboardRepository {
         code: row.code,
         originalUrl: row.original_url,
         createdAt: row.created_at,
+        expiresAt: row.expires_at,
         totalClicks: row.total_clicks,
         rangeClicks: row.range_clicks,
         lastClickAt: row.last_click_at,

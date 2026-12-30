@@ -13,6 +13,14 @@ interface HttpLikeError {
   message?: unknown;
 }
 
+const CLIENT_ERROR_LABELS: Readonly<Record<number, string>> = {
+  401: 'Unauthorized',
+  403: 'Forbidden',
+  404: 'Not Found',
+  409: 'Conflict',
+  410: 'Gone',
+};
+
 /**
  * Client errors raised by Express/body-parser (e.g. malformed JSON → 400)
  * carry a 4xx `status` and `expose: true`. Keep those status codes;
@@ -42,18 +50,8 @@ export function errorHandler({
     const clientStatus = clientErrorStatus(err);
     if (clientStatus !== undefined) {
       const message = (err as HttpLikeError).message;
-      const error =
-        clientStatus === 401
-          ? 'Unauthorized'
-          : clientStatus === 403
-            ? 'Forbidden'
-            : clientStatus === 404
-              ? 'Not Found'
-              : clientStatus === 409
-                ? 'Conflict'
-                : 'Bad Request';
       res.status(clientStatus).json({
-        error,
+        error: CLIENT_ERROR_LABELS[clientStatus] ?? 'Bad Request',
         message: typeof message === 'string' ? message : 'Invalid request',
       });
       return;

@@ -24,7 +24,7 @@ export interface AppDeps {
   baseUrl?: string | undefined;
   /** Key for hashing visitor IPs. Defaults to CLICK_HASH_SECRET, else derived from jwtSecret. */
   clickHashSecret?: string;
-  /** Clock for the dashboard's time windows. Injectable for tests. */
+  /** Clock for the dashboard's time windows and URL expiration. Injectable for tests. */
   now?: () => Date;
 }
 
@@ -55,7 +55,7 @@ export function createApp({
   app.use('/dashboard', createDashboardModule(db, jwtSecret, baseUrl, now));
 
   const clicks = clicksService(clicksRepository(db), clickHashSecret);
-  const urls = createUrlsModule(db, jwtSecret, baseUrl, clicks);
+  const urls = createUrlsModule(db, jwtSecret, baseUrl, clicks, now);
   app.use('/urls', urls.api);
   // Catch-all GET /:code: must come after every other route.
   app.use(urls.redirect);

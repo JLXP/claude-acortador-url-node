@@ -19,7 +19,8 @@ const SCHEMA = `
     code         TEXT    NOT NULL UNIQUE,
     original_url TEXT    NOT NULL,
     created_at   TEXT    NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
-    user_id      INTEGER REFERENCES users(id)
+    user_id      INTEGER REFERENCES users(id),
+    expires_at   TEXT
   );
 
   -- One row per redirect. referrer holds only the hostname, ip_hash an
@@ -43,6 +44,9 @@ export function applySchema(db: DB): void {
   const columns = db.pragma('table_info(urls)') as { name: string }[];
   if (!columns.some((column) => column.name === 'user_id')) {
     db.exec('ALTER TABLE urls ADD COLUMN user_id INTEGER REFERENCES users(id)');
+  }
+  if (!columns.some((column) => column.name === 'expires_at')) {
+    db.exec('ALTER TABLE urls ADD COLUMN expires_at TEXT');
   }
   // After the migration above: older databases only get user_id there.
   db.exec('CREATE INDEX IF NOT EXISTS idx_urls_user_id ON urls(user_id)');

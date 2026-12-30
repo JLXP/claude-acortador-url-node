@@ -130,6 +130,7 @@ describe('schema', () => {
       'original_url',
       'created_at',
       'user_id',
+      'expires_at',
     ]);
 
     const userColumns = db.prepare('PRAGMA table_info(users)').all() as { name: string }[];
@@ -143,7 +144,7 @@ describe('schema', () => {
     db.close();
   });
 
-  it('adds URL ownership to an existing database without losing URLs', () => {
+  it('adds URL ownership and expiration to an existing database without losing URLs', () => {
     const db = new Database(':memory:');
     db.pragma('foreign_keys = ON');
     db.exec(`
@@ -159,8 +160,8 @@ describe('schema', () => {
     expect(() => applySchema(db)).not.toThrow();
     expect(() => applySchema(db)).not.toThrow();
     expect(
-      db.prepare('SELECT code, user_id FROM urls WHERE code = ?').get('LEGACY1'),
-    ).toEqual({ code: 'LEGACY1', user_id: null });
+      db.prepare('SELECT code, user_id, expires_at FROM urls WHERE code = ?').get('LEGACY1'),
+    ).toEqual({ code: 'LEGACY1', user_id: null, expires_at: null });
     expect(
       (db.pragma('table_info(urls)') as { name: string }[]).map((column) => column.name),
     ).toContain('user_id');

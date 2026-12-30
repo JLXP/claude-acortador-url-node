@@ -2,6 +2,7 @@ import { randomInt } from 'node:crypto';
 import { BadRequestError } from '../../shared/errors/bad-request.js';
 import { ConflictError } from '../../shared/errors/conflict.js';
 import { ForbiddenError } from '../../shared/errors/forbidden.js';
+import { GoneError } from '../../shared/errors/gone.js';
 import { NotFoundError } from '../../shared/errors/not-found.js';
 import type { ShortUrl, UrlsRepository } from './urls.repository.js';
 
@@ -70,6 +71,32 @@ export function validateAlias(input: unknown): string {
   return input;
 }
 
+/** Date and time with an explicit zone, so it can't depend on the server's own. */
+const ISO_DATE_TIME = /^(\d{4})-(\d{2})-(\d{2})T\d{2}:\d{2}(?::\d{2}(?:\.\d{1,3})?)?(?:Z|[+-]\d{2}:\d{2})$/;
+
+/** Returns the expiration normalised to ISO-8601 UTC, or throws BadRequestError. */
+export function validateExpiresAt(input: unknown, now: Date): string {
+  const match = typeof input === 'string' ? ISO_DATE_TIME.exec(input) : null;
+  const time = match ? Date.parse(match[0]) : NaN;
+  // Date.parse may roll 30 February over to March; reject it instead.
+  const day = match ? new Date(`${match[1]}-${match[2]}-01T00:00:00Z`) : undefined;
+  day?.setUTCDate(Number(match?.[3]));
+  if (Number.isNaN(time) || day?.getUTCMonth() !== Number(match?.[2]) - 1) {
+    throw new BadRequestError(
+      '"expiresAt" must be an ISO-8601 date and time with a time zone, e.g. 2027-01-31T18:00:00Z',
+    );
+  }
+  if (time <= now.getTime()) {
+    throw new BadRequestError('"expiresAt" must be in the future');
+  }
+  return new Date(time).toISOString();
+}
+
+/** Expired from the exact instant of `expiresAt` onwards. */
+export function isExpired(expiresAt: string | null, now: Date): boolean {
+  return expiresAt !== null && Date.parse(expiresAt) <= now.getTime();
+}
+
 function isUniqueViolation(err: unknown): boolean {
   return (
     typeof err === 'object' &&
@@ -78,9 +105,17 @@ function isUniqueViolation(err: unknown): boolean {
   );
 }
 
+/** Raw request values; undefined means "not given". */
+export interface ShortenOptions {
+  /** Used as the code; without it, one is generated. */
+  alias?: unknown;
+  /** Without it, the URL never expires. */
+  expiresAt?: unknown;
+}
+
 export interface UrlsService {
-  /** Uses `alias` as the code when given; otherwise generates one. */
-  shorten(url: unknown, userId: number, alias?: unknown): ShortUrl;
+  shorten(url: unknown, userId: number, options?: ShortenOptions): ShortUrl;
+  /** Throws GoneError if the URL has expired. */
   resolve(code: string): ShortUrl | undefined;
   list(): ShortUrl[];
   delete(code: string, userId: number): void;
@@ -89,14 +124,16 @@ export interface UrlsService {
 export function urlsService(
   repo: UrlsRepository,
   newCode: () => string = generateCode,
+  now: () => Date = () => new Date(),
 ): UrlsService {
   return {
-    shorten(url, userId, alias) {
+    shorten(url, userId, { alias, expiresAt: rawExpiresAt } = {}) {
       const originalUrl = validateUrl(url);
+      const expiresAt = rawExpiresAt === undefined ? null : validateExpiresAt(rawExpiresAt, now());
       if (alias !== undefined) {
         const code = validateAlias(alias);
         try {
-          return repo.insert(code, originalUrl, userId);
+          return repo.insert(code, originalUrl, userId, expiresAt);
         } catch (err) {
           if (isUniqueViolation(err)) throw new ConflictError('"alias" is not available');
           throw err;
@@ -105,7 +142,7 @@ export function urlsService(
       // Collisions are rare (62^7 ≈ 3.5e12 codes); retry a few times on a clash.
       for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
         try {
-          return repo.insert(newCode(), originalUrl, userId);
+          return repo.insert(newCode(), originalUrl, userId, expiresAt);
         } catch (err) {
           if (!isUniqueViolation(err)) throw err;
         }
@@ -113,7 +150,11 @@ export function urlsService(
       throw new Error(`Could not generate a unique code after ${MAX_ATTEMPTS} attempts`);
     },
     resolve(code) {
-      return ALIAS_PATTERN.test(code) ? repo.findByCode(code) : undefined;
+      const found = ALIAS_PATTERN.test(code) ? repo.findByCode(code) : undefined;
+      if (found && isExpired(found.expiresAt, now())) {
+        throw new GoneError('This short URL has expired');
+      }
+      return found;
     },
     list() {
       return repo.listAll();

@@ -217,6 +217,8 @@ describe('GET /dashboard', () => {
           originalUrl: 'https://example.com/a',
           shortUrl: `${srv.baseUrl}/${a}`,
           createdAt: expect.any(String),
+          expiresAt: null,
+          expired: false,
           totalClicks: 5,
           rangeClicks: 3,
           lastClickAt: '2026-12-22T10:00:00.000Z',

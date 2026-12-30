@@ -1,4 +1,5 @@
 import { BadRequestError } from '../../shared/errors/bad-request.js';
+import { isExpired } from '../urls/urls.service.js';
 import type {
   DashboardDay,
   DashboardRepository,
@@ -18,6 +19,11 @@ export interface DashboardQuery {
   range?: unknown;
   limit?: unknown;
   offset?: unknown;
+}
+
+/** A URL's stats, plus whether it had expired when the dashboard was built. */
+export interface DashboardUrl extends DashboardUrlRow {
+  expired: boolean;
 }
 
 export interface Dashboard {
@@ -46,7 +52,7 @@ export interface Dashboard {
    * The first and last days are partial, so the clicks add up to rangeClicks.
    */
   timeline: DashboardDay[];
-  urls: DashboardUrlRow[];
+  urls: DashboardUrl[];
   pagination: { limit: number; offset: number; total: number };
 }
 
@@ -146,7 +152,7 @@ export function dashboardService(
           changePct: changePct(data.period.current, data.period.previous),
         },
         timeline: fillTimeline(start, end, data.days),
-        urls: data.urls,
+        urls: data.urls.map((url) => ({ ...url, expired: isExpired(url.expiresAt, end) })),
         pagination: { limit, offset, total: data.totals.totalUrls },
       };
     },

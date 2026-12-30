@@ -26,9 +26,11 @@ export function urlsRouter(
       return;
     }
     const body: unknown = req.body;
-    const { url, alias } =
-      typeof body === 'object' && body !== null ? (body as { url?: unknown; alias?: unknown }) : {};
-    const created = service.shorten(url, userId, alias);
+    const { url, alias, expiresAt } =
+      typeof body === 'object' && body !== null
+        ? (body as { url?: unknown; alias?: unknown; expiresAt?: unknown })
+        : {};
+    const created = service.shorten(url, userId, { alias, expiresAt });
     res.status(201).location(`/${created.code}`).json(present(req, created, baseUrl));
   });
 
@@ -53,7 +55,8 @@ export function urlsRouter(
  * GET /:code → 302 to the original URL.
  * 302 rather than 301 so browsers don't cache it and every visit reaches
  * the server, where it is recorded as a click. Paths that aren't a valid
- * code, or unknown codes, fall through to the 404 handler.
+ * code, or unknown codes, fall through to the 404 handler. Expired URLs
+ * answer 410 and are not recorded as clicks.
  */
 export function redirectRouter(
   service: UrlsService,
@@ -93,7 +96,8 @@ export function createUrlsModule(
   jwtSecret: string,
   baseUrl?: string,
   clicks?: ClicksService,
+  now?: () => Date,
 ): { api: Router; redirect: Router } {
-  const service = urlsService(urlsRepository(db));
+  const service = urlsService(urlsRepository(db), undefined, now);
   return { api: urlsRouter(service, jwtSecret, baseUrl), redirect: redirectRouter(service, clicks) };
 }

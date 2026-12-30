@@ -179,7 +179,7 @@ describe('redirect when click recording fails', () => {
       shorten: () => {
         throw new Error('unused');
       },
-      resolve: (code) => ({ code, originalUrl: 'https://example.com/', createdAt: '' }),
+      resolve: (code) => ({ code, originalUrl: 'https://example.com/', createdAt: '', expiresAt: null }),
       list: () => [],
       delete: () => undefined,
     };
