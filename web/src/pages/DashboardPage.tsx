@@ -21,6 +21,11 @@ export function DashboardPage() {
     navigate('/login', { replace: true, state: { expired: true } });
   }, [navigate]);
 
+  function logOut() {
+    clearToken();
+    navigate('/login', { replace: true });
+  }
+
   useEffect(() => {
     let current = true;
     getDashboard(PAGE_SIZE, query.offset).then(
@@ -42,7 +47,12 @@ export function DashboardPage() {
 
   return (
     <main className="dashboard">
-      <p className="brand">Snap</p>
+      <header className="top">
+        <p className="brand">Snap</p>
+        <button type="button" className="button-quiet" onClick={logOut}>
+          Cerrar sesión
+        </button>
+      </header>
       <CreateUrlForm
         onCreated={() => setQuery({ offset: 0 })}
         onSessionExpired={expireSession}

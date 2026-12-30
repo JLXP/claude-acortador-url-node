@@ -20,16 +20,26 @@ export function UrlTable({ urls, days }: { urls: readonly UrlStats[]; days: numb
             </th>
             <th scope="col">Último clic</th>
             <th scope="col">Creado</th>
+            <th scope="col">Expira</th>
           </tr>
         </thead>
         <tbody>
           {urls.map((url) => (
-            <tr key={url.code}>
+            <tr key={url.code} className={url.expired ? 'expired' : undefined}>
               <td className="link-cell">
-                <a href={url.shortUrl} target="_blank" rel="noopener">
-                  /{url.code}
-                </a>
-                <CopyButton text={url.shortUrl} />
+                {url.expired ? (
+                  <>
+                    <s className="expired-code">/{url.code}</s>
+                    <strong className="expired-tag">Expirado</strong>
+                  </>
+                ) : (
+                  <>
+                    <a href={url.shortUrl} target="_blank" rel="noopener">
+                      /{url.code}
+                    </a>
+                    <CopyButton text={url.shortUrl} />
+                  </>
+                )}
                 <span className="destination" title={url.originalUrl}>
                   {url.originalUrl}
                 </span>
@@ -38,6 +48,7 @@ export function UrlTable({ urls, days }: { urls: readonly UrlStats[]; days: numb
               <td className="number">{NUMBER.format(url.rangeClicks)}</td>
               <td>{url.lastClickAt ? DATE_TIME.format(new Date(url.lastClickAt)) : 'Sin clics'}</td>
               <td>{DATE.format(new Date(url.createdAt))}</td>
+              <td>{url.expiresAt ? DATE_TIME.format(new Date(url.expiresAt)) : 'Nunca'}</td>
             </tr>
           ))}
         </tbody>

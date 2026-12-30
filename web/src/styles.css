@@ -193,6 +193,12 @@ a {
   padding: 2rem;
 }
 
+.top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
 .create {
   display: grid;
   gap: 1rem;
@@ -207,9 +213,13 @@ a {
 
 .create-fields {
   display: grid;
-  grid-template-columns: minmax(0, 2fr) minmax(0, 1fr) auto;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto;
   gap: 1rem;
   align-items: start;
+}
+
+.field-wide {
+  grid-column: 1 / -1;
 }
 
 .create-fields .button {
@@ -307,6 +317,24 @@ td {
   color: var(--muted);
   font-size: 0.875rem;
   text-overflow: ellipsis;
+}
+
+.expired td {
+  color: var(--muted);
+  background: #f3f5f8;
+}
+
+.expired-code {
+  margin-right: 0.75rem;
+  font-family: var(--mono);
+}
+
+.expired-tag {
+  padding: 0.125rem 0.5rem;
+  color: var(--error);
+  background: #fdecee;
+  border-radius: 0.375rem;
+  font-size: 0.875rem;
 }
 
 .pages {

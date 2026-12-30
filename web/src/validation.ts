@@ -38,3 +38,9 @@ export const validateAlias: Validator = (value) =>
   value === '' || ALIAS_PATTERN.test(value)
     ? undefined
     : 'Usa de 3 a 32 letras sin acentos, números, guiones o guiones bajos.';
+
+/** The value of a datetime-local input: local time, or empty when the link never expires. */
+export const validateExpiration: Validator = (value) =>
+  value === '' || new Date(value).getTime() > Date.now()
+    ? undefined
+    : 'Elige una fecha y hora futuras.';

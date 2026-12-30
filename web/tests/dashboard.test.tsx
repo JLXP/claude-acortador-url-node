@@ -28,6 +28,8 @@ function stats(code: string, overrides: Partial<UrlStats> = {}): UrlStats {
     totalClicks: 0,
     rangeClicks: 0,
     lastClickAt: null,
+    expiresAt: null,
+    expired: false,
     ...overrides,
   };
 }
@@ -81,6 +83,21 @@ describe('links', () => {
     expect(init?.headers).toMatchObject({ Authorization: 'Bearer stored-token' });
   });
 
+  it('marks expired links and stops offering them', async () => {
+    next(200, dashboard([
+      stats('old', { expiresAt: '2026-12-02T10:00:00.000Z', expired: true }),
+      stats('active', { expiresAt: '2099-01-01T10:00:00.000Z' }),
+    ]));
+    open();
+
+    await screen.findByRole('link', { name: '/active' });
+    const [, old, active] = screen.getAllByRole('row');
+    expect(within(old!).getByText('Expirado')).toBeTruthy();
+    expect(within(old!).queryByRole('link')).toBeNull();
+    expect(within(old!).queryByRole('button')).toBeNull();
+    expect(within(active!).queryByText('Expirado')).toBeNull();
+  });
+
   it('invites to create the first link when there are none', async () => {
     next(200, dashboard([]));
     open();
@@ -118,7 +135,55 @@ describe('links', () => {
   });
 });
 
+describe('logging out', () => {
+  it('drops the token, returns to login and keeps the dashboard closed', async () => {
+    next(200, dashboard([]));
+    open();
+    await screen.findByText(/Aún no tienes enlaces/);
+    fireEvent.click(screen.getByRole('button', { name: 'Cerrar sesión' }));
+
+    expect(screen.getByRole('heading', { name: 'Inicia sesión' })).toBeTruthy();
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(getToken()).toBeNull();
+
+    cleanup();
+    open();
+    expect(screen.getByRole('heading', { name: 'Inicia sesión' })).toBeTruthy();
+  });
+});
+
 describe('creating a link', () => {
+  it('sends the expiration in UTC', async () => {
+    next(200, dashboard([]));
+    next(201, stats('promo'));
+    next(200, dashboard([stats('promo')]));
+    open();
+    await screen.findByText(/Aún no tienes enlaces/);
+    fireEvent.change(screen.getByLabelText('Expira (opcional)'), {
+      target: { value: '2099-01-31T18:30' },
+    });
+    create('https://example.com/long');
+
+    await screen.findByRole('link', { name: '/promo' });
+    expect(JSON.parse(String(fetchMock.mock.calls[1]?.[1]?.body))).toEqual({
+      url: 'https://example.com/long',
+      expiresAt: new Date(2099, 0, 31, 18, 30).toISOString(),
+    });
+  });
+
+  it('rejects an expiration in the past before calling the API', async () => {
+    next(200, dashboard([]));
+    open();
+    await screen.findByText(/Aún no tienes enlaces/);
+    fireEvent.change(screen.getByLabelText('Expira (opcional)'), {
+      target: { value: '2020-01-01T10:00' },
+    });
+    create('https://example.com/long');
+
+    expect(screen.getByRole('alert').textContent).toBe('Elige una fecha y hora futuras.');
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
   it.each([
     ['with an alias', 'promo', { url: 'https://example.com/long', alias: 'promo' }],
     ['without an alias', '', { url: 'https://example.com/long' }],

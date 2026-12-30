@@ -10,6 +10,8 @@ export interface ShortUrl {
   originalUrl: string;
   shortUrl: string;
   createdAt: string;
+  /** null when the link never expires. */
+  expiresAt: string | null;
 }
 
 export interface UrlStats extends ShortUrl {
@@ -17,6 +19,7 @@ export interface UrlStats extends ShortUrl {
   /** Clicks inside the dashboard's window (the last 30 days by default). */
   rangeClicks: number;
   lastClickAt: string | null;
+  expired: boolean;
 }
 
 /** The parts of GET /dashboard this app uses. */
@@ -91,7 +94,14 @@ export async function getDashboard(limit: number, offset: number): Promise<Dashb
   })) as Dashboard;
 }
 
-/** An empty alias lets the API generate the code. */
-export async function createUrl(url: string, alias: string): Promise<ShortUrl> {
-  return (await post('/urls', alias === '' ? { url } : { url, alias }, bearer())) as ShortUrl;
+export interface NewUrl {
+  url: string;
+  /** Without it, the API generates the code. */
+  alias?: string;
+  /** ISO-8601 UTC. Without it, the link never expires. */
+  expiresAt?: string;
+}
+
+export async function createUrl(newUrl: NewUrl): Promise<ShortUrl> {
+  return (await post('/urls', newUrl, bearer())) as ShortUrl;
 }
