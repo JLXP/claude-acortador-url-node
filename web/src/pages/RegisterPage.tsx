@@ -1,6 +1,6 @@
 import { Link } from 'react-router';
 import { register } from '../api/client';
-import { validateEmail, validateName, validateNewPassword } from '../auth/validation';
+import { validateEmail, validateName, validateNewPassword } from '../validation';
 import { AuthForm, type AuthField } from './AuthForm';
 
 const FIELDS: readonly AuthField[] = [

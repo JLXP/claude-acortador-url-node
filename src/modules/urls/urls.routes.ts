@@ -26,8 +26,9 @@ export function urlsRouter(
       return;
     }
     const body: unknown = req.body;
-    const url = typeof body === 'object' && body !== null ? (body as { url?: unknown }).url : undefined;
-    const created = service.shorten(url, userId);
+    const { url, alias } =
+      typeof body === 'object' && body !== null ? (body as { url?: unknown; alias?: unknown }) : {};
+    const created = service.shorten(url, userId, alias);
     res.status(201).location(`/${created.code}`).json(present(req, created, baseUrl));
   });
 

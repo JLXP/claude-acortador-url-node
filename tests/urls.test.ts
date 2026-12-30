@@ -125,6 +125,52 @@ describe('URLs module', () => {
       expect(db.prepare('SELECT COUNT(*) AS n FROM urls').get()).toEqual({ n: 0 });
     });
 
+    it('uses a custom alias, which redirects and can be deleted', async () => {
+      const res = await shorten({ url: 'https://example.com/sale', alias: 'summer_sale-26' });
+      expect(res.status).toBe(201);
+      expect(await res.json()).toMatchObject({
+        code: 'summer_sale-26',
+        shortUrl: `${srv.baseUrl}/summer_sale-26`,
+      });
+
+      const visit = await fetch(`${srv.baseUrl}/summer_sale-26`, { redirect: 'manual' });
+      expect(visit.status).toBe(302);
+      expect(visit.headers.get('location')).toBe('https://example.com/sale');
+      expect((await remove('summer_sale-26')).status).toBe(204);
+    });
+
+    it.each([
+      ['empty', ''],
+      ['too short', 'ab'],
+      ['too long', 'a'.repeat(33)],
+      ['with a slash', 'a/bc'],
+      ['with spaces', 'my link'],
+      ['with accents', 'otoño'],
+      ['null', null],
+      ['not a string', 1234],
+    ])('rejects an alias that is %s with 400', async (_label, alias) => {
+      const res = await shorten({ url: 'https://example.com', alias });
+      expect(res.status).toBe(400);
+      expect(db.prepare('SELECT COUNT(*) AS n FROM urls').get()).toEqual({ n: 0 });
+    });
+
+    it('rejects a taken alias with 409 and keeps the original', async () => {
+      await shorten({ url: 'https://example.com/first', alias: 'promo' });
+      const res = await shorten({ url: 'https://example.com/second', alias: 'promo' }, otherToken);
+
+      expect(res.status).toBe(409);
+      expect(db.prepare('SELECT original_url FROM urls').all()).toEqual([
+        { original_url: 'https://example.com/first' },
+      ]);
+    });
+
+    it.each(['app', 'auth', 'dashboard', 'health', 'urls', 'Dashboard'])(
+      'rejects the reserved alias "%s" with 409',
+      async (alias) => {
+        expect((await shorten({ url: 'https://example.com', alias })).status).toBe(409);
+      },
+    );
+
     it('rejects a request without a JSON body with 400', async () => {
       const res = await fetch(`${srv.baseUrl}/urls`, {
         method: 'POST',

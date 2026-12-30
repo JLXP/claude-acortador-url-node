@@ -1,8 +1,9 @@
 import { useState, type FormEvent, type ReactNode } from 'react';
-import { useNavigate } from 'react-router';
-import { ApiError, ConnectionError, type AuthResult } from '../api/client';
+import { useLocation, useNavigate } from 'react-router';
+import type { AuthResult } from '../api/client';
+import { messageFor } from '../api/messages';
 import { saveToken } from '../auth/session';
-import type { Validator } from '../auth/validation';
+import type { Validator } from '../validation';
 
 export interface AuthField {
   name: string;
@@ -24,14 +25,6 @@ interface AuthFormProps {
   footer: ReactNode;
 }
 
-function messageFor(err: unknown, statusMessages: Readonly<Record<number, string>>): string {
-  if (err instanceof ConnectionError) {
-    return 'No se pudo conectar con el servidor. Comprueba que esté en marcha y vuelve a intentarlo.';
-  }
-  const known = err instanceof ApiError ? statusMessages[err.status] : undefined;
-  return known ?? 'Algo falló en el servidor. Vuelve a intentarlo en unos minutos.';
-}
-
 /** Shared by login and register: validate, call the API, store the token, go to the dashboard. */
 export function AuthForm({
   title,
@@ -45,7 +38,11 @@ export function AuthForm({
   const navigate = useNavigate();
   const [values, setValues] = useState<Record<string, string>>({});
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
-  const [formError, setFormError] = useState<string>();
+  // Set by the dashboard when the API rejects the stored token.
+  const expired = (useLocation().state as { expired?: boolean } | null)?.expired === true;
+  const [formError, setFormError] = useState<string | undefined>(
+    expired ? 'Tu sesión ha caducado. Vuelve a iniciar sesión.' : undefined,
+  );
   const [pending, setPending] = useState(false);
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
@@ -129,7 +126,7 @@ export function AuthForm({
             </div>
           );
         })}
-        <button type="submit" disabled={pending}>
+        <button className="button" type="submit" disabled={pending}>
           {pending ? pendingLabel : submitLabel}
         </button>
         <p className="auth-footer">{footer}</p>

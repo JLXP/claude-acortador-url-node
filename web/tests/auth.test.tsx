@@ -30,7 +30,14 @@ function fill(label: string, value: string): void {
 }
 
 function reply(status: number, body: unknown): void {
-  fetchMock.mockResolvedValue(new Response(JSON.stringify(body), { status }));
+  fetchMock.mockImplementation(async () => new Response(JSON.stringify(body), { status }));
+}
+
+/** The auth endpoint answers, and the dashboard that follows stays loading. */
+function replyThenDashboard(status: number, body: unknown): void {
+  fetchMock
+    .mockResolvedValueOnce(new Response(JSON.stringify(body), { status }))
+    .mockReturnValue(new Promise(() => {}));
 }
 
 function submitLogin(): void {
@@ -53,11 +60,11 @@ function sentRequest(): { path: unknown; body: unknown } {
 
 describe('login', () => {
   it('stores the token and goes to the dashboard', async () => {
-    reply(200, { user: {}, token: 'login-token' });
+    replyThenDashboard(200, { user: {}, token: 'login-token' });
     open('/login');
     submitLogin();
 
-    await screen.findByRole('heading', { name: 'Sesión iniciada' });
+    await screen.findByRole('heading', { name: 'Tus enlaces' });
     expect(getToken()).toBe('login-token');
     expect(sentRequest()).toEqual({
       path: '/auth/login',
@@ -96,11 +103,11 @@ describe('login', () => {
 
 describe('register', () => {
   it('stores the token and goes to the dashboard', async () => {
-    reply(201, { user: {}, token: 'register-token' });
+    replyThenDashboard(201, { user: {}, token: 'register-token' });
     open('/register');
     submitRegister();
 
-    await screen.findByRole('heading', { name: 'Sesión iniciada' });
+    await screen.findByRole('heading', { name: 'Tus enlaces' });
     expect(getToken()).toBe('register-token');
     expect(sentRequest()).toEqual({
       path: '/auth/register',
